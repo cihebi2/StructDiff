@@ -1,272 +1,142 @@
 #!/usr/bin/env python3
 """
-简化的生成测试 - 测试当前训练好的模型
+简化的生成测试脚本 - 不使用ESMFold
 """
 
+import os
+os.environ['CUDA_VISIBLE_DEVICES'] = '1'  # 使用GPU 1
+
 import torch
-import numpy as np
-from pathlib import Path
 import sys
+from pathlib import Path
+import json
+from omegaconf import OmegaConf
+import numpy as np
+from Bio import SeqIO
+from Bio.Seq import Seq
+from Bio.SeqRecord import SeqRecord
 
 # 添加项目路径
-project_root = Path(__file__).parent
-sys.path.insert(0, str(project_root))
+sys.path.insert(0, str(Path(__file__).parent))
 
-def test_model_loading():
-    """测试模型加载"""
-    print("🔄 测试模型加载...")
-    
-    try:
-        from structdiff.models.structdiff import StructDiff
-        from omegaconf import OmegaConf
-        
-        # 创建配置（与训练时一致）
-        config = OmegaConf.create({
-            'sequence_encoder': {
-                'pretrained_model': 'facebook/esm2_t6_8M_UR50D',
-                'freeze_encoder': False,
-                'use_lora': True,
-                'lora_rank': 16,
-                'lora_alpha': 32,
-                'lora_dropout': 0.1
-            },
-            'structure_encoder': {
-                'hidden_dim': 256,
-                'num_layers': 3,
-                'use_esmfold': False,
-                'use_coordinates': False,
-                'use_distances': False,
-                'use_angles': False,
-                'use_secondary_structure': True
-            },
-            'denoiser': {
-                'hidden_dim': 320,
-                'num_layers': 6,
-                'num_heads': 8,
-                'dropout': 0.1,
-                'use_cross_attention': False,  # 注意：训练时禁用了
-                'use_cfg': True,
-                'cfg_dropout': 0.1
-            },
-            'data': {'max_length': 512}
-        })
-        
-        print("✓ 配置创建成功")
-        
-        # 创建模型
-        model = StructDiff(config)
-        print(f"✓ 模型创建成功，参数数量: {model.count_parameters():,}")
-        
-        return model, config
-        
-    except Exception as e:
-        print(f"❌ 模型加载失败: {e}")
-        import traceback
-        traceback.print_exc()
-        return None, None
+from structdiff.utils.config import load_config
+from transformers import AutoTokenizer
 
-def test_checkpoint_loading(model, checkpoint_path):
-    """测试检查点加载"""
-    print(f"🔄 测试检查点加载: {checkpoint_path}")
+def decode_sequences(logits, tokenizer):
+    """解码生成的序列"""
+    # 获取最可能的token
+    pred_tokens = torch.argmax(logits, dim=-1)
     
-    try:
-        device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-        
-        if not Path(checkpoint_path).exists():
-            print(f"❌ 检查点文件不存在: {checkpoint_path}")
-            return None
-        
-        # 加载检查点
-        checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
-        
-        # 处理不同的检查点格式
-        if 'model_state_dict' in checkpoint:
-            state_dict = checkpoint['model_state_dict']
-            print("✓ 检查点格式: model_state_dict")
-        elif 'state_dict' in checkpoint:
-            state_dict = checkpoint['state_dict']
-            print("✓ 检查点格式: state_dict")
-        else:
-            state_dict = checkpoint
-            print("✓ 检查点格式: 直接状态字典")
-        
-        # 加载到模型
-        missing_keys, unexpected_keys = model.load_state_dict(state_dict, strict=False)
-        
-        if missing_keys:
-            print(f"⚠️ 缺失键: {len(missing_keys)} 个")
-            for key in missing_keys[:5]:  # 只显示前5个
-                print(f"   - {key}")
-        
-        if unexpected_keys:
-            print(f"⚠️ 多余键: {len(unexpected_keys)} 个")
-            for key in unexpected_keys[:5]:  # 只显示前5个
-                print(f"   - {key}")
-        
-        model = model.to(device)
-        model.eval()
-        
-        print("✓ 检查点加载成功")
-        return model
-        
-    except Exception as e:
-        print(f"❌ 检查点加载失败: {e}")
-        import traceback
-        traceback.print_exc()
-        return None
+    sequences = []
+    for tokens in pred_tokens:
+        # 解码为字符串
+        seq = tokenizer.decode(tokens.cpu().numpy(), skip_special_tokens=True)
+        # 清理序列
+        seq = seq.replace(' ', '').replace('<pad>', '').replace('<cls>', '').replace('<eos>', '')
+        sequences.append(seq)
+    
+    return sequences
 
-def test_tokenizer():
-    """测试分词器"""
-    print("🔄 测试分词器...")
+def simple_generation():
+    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+    print(f"使用设备: {device}")
     
-    try:
-        from transformers import AutoTokenizer
-        
-        tokenizer = AutoTokenizer.from_pretrained('facebook/esm2_t6_8M_UR50D')
-        
-        # 测试编码解码
-        test_seq = "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIYLRSLGYNIVATPRGYVLAGG"
-        encoded = tokenizer.encode(test_seq, add_special_tokens=True)
-        decoded = tokenizer.decode(encoded, skip_special_tokens=True)
-        
-        print(f"✓ 原始序列: {test_seq[:30]}...")
-        print(f"✓ 编码长度: {len(encoded)}")
-        print(f"✓ 解码序列: {decoded[:30]}...")
-        print(f"✓ 词汇表大小: {len(tokenizer)}")
-        
-        return tokenizer
-        
-    except Exception as e:
-        print(f"❌ 分词器测试失败: {e}")
-        return None
-
-def test_sequence_decoding(model, tokenizer, device):
-    """测试序列解码功能"""
-    print("🔄 测试序列解码...")
+    # 加载检查点
+    checkpoint_path = "outputs/separated_stage2_restart/checkpoints/best_model.pth"
+    print(f"加载检查点: {checkpoint_path}")
     
-    try:
-        # 创建随机嵌入
-        batch_size = 1
-        seq_len = 32  # 包括CLS和SEP
-        hidden_dim = model.seq_hidden_dim
-        
-        # 随机嵌入
-        embeddings = torch.randn(batch_size, seq_len, hidden_dim, device=device)
-        attention_mask = torch.ones(batch_size, seq_len, device=device)
-        
-        print(f"✓ 嵌入形状: {embeddings.shape}")
-        print(f"✓ 掩码形状: {attention_mask.shape}")
-        
-        # 解码
-        with torch.no_grad():
-            sequences = model._decode_embeddings(embeddings, attention_mask)
-        
-        print(f"✓ 解码结果: {sequences}")
-        print(f"✓ 生成序列数量: {len(sequences)}")
-        
-        if sequences and sequences[0]:
-            print(f"✓ 第一个序列: {sequences[0]}")
-            print(f"✓ 序列长度: {len(sequences[0])}")
-        
-        return sequences
-        
-    except Exception as e:
-        print(f"❌ 序列解码失败: {e}")
-        import traceback
-        traceback.print_exc()
-        return None
-
-def test_simple_generation(model, device):
-    """测试简单生成"""
-    print("🔄 测试简单生成...")
+    checkpoint = torch.load(checkpoint_path, map_location='cpu')
+    print(f"检查点键: {checkpoint.keys()}")
     
-    try:
-        # 简单的前向传播测试
-        batch_size = 1
-        seq_len = 32
-        
-        # 创建虚拟输入
-        sequences = torch.zeros(batch_size, seq_len, device=device, dtype=torch.long)
-        attention_mask = torch.ones(batch_size, seq_len, device=device)
-        timesteps = torch.randint(0, 1000, (batch_size,), device=device)
-        conditions = {'peptide_type': torch.tensor([0], device=device, dtype=torch.long)}
-        
-        print(f"✓ 输入形状 - 序列: {sequences.shape}")
-        print(f"✓ 输入形状 - 掩码: {attention_mask.shape}")
-        print(f"✓ 时间步: {timesteps}")
-        
-        # 前向传播
-        with torch.no_grad():
-            outputs = model(
-                sequences=sequences,
-                attention_mask=attention_mask,
-                timesteps=timesteps,
-                conditions=conditions,
-                return_loss=False
-            )
-        
-        print(f"✓ 输出键: {list(outputs.keys())}")
-        
-        if 'denoised_embeddings' in outputs:
-            denoised = outputs['denoised_embeddings']
-            print(f"✓ 去噪嵌入形状: {denoised.shape}")
+    # 获取模型权重
+    if 'model' in checkpoint:
+        model_dict = checkpoint['model']
+        decoder_dict = {k: v for k, v in model_dict.items() if 'decode_projection' in k}
+        print(f"找到解码器权重: {decoder_dict.keys()}")
+    
+    # 加载配置
+    config = load_config("configs/separated_training_stage2_restart.yaml")
+    
+    # 创建分词器
+    tokenizer = AutoTokenizer.from_pretrained("facebook/esm2_t6_8M_UR50D")
+    vocab_size = len(tokenizer)
+    print(f"词汇表大小: {vocab_size}")
+    
+    # 直接创建一个简单的生成器
+    import torch.nn as nn
+    
+    class SimpleGenerator(nn.Module):
+        def __init__(self, hidden_dim=320, vocab_size=33):
+            super().__init__()
+            self.decode_projection = nn.Linear(hidden_dim, vocab_size)
+            self.hidden_dim = hidden_dim
             
-            # 尝试解码
-            try:
-                sequences = model._decode_embeddings(denoised, attention_mask)
-                print(f"✓ 生成序列: {sequences}")
-            except Exception as decode_error:
-                print(f"⚠️ 解码失败: {decode_error}")
+        def forward(self, x):
+            return self.decode_projection(x)
+    
+    model = SimpleGenerator(hidden_dim=320, vocab_size=33)
+    
+    # 加载权重
+    if 'model' in checkpoint:
+        model_dict = checkpoint['model']
+        # 只加载decode_projection层
+        decode_dict = {k.replace('decode_projection.', ''): v 
+                       for k, v in model_dict.items() 
+                       if 'decode_projection' in k}
+        if decode_dict:
+            model.decode_projection.load_state_dict(decode_dict)
+            print("✓ 解码器权重加载成功")
+    
+    model = model.to(device)
+    model.eval()
+    
+    print("\n开始生成肽段...")
+    
+    # 生成参数
+    num_samples = 10
+    seq_length = 20
+    
+    generated_sequences = []
+    
+    with torch.no_grad():
+        # 生成随机隐藏状态（模拟扩散模型的输出）
+        hidden_states = torch.randn(num_samples, seq_length, model.hidden_dim).to(device)
         
-        return True
+        # 通过解码器
+        logits = model(hidden_states)
         
-    except Exception as e:
-        print(f"❌ 简单生成失败: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
-
-def main():
-    """主函数"""
-    print("=" * 60)
-    print("🧪 简化模型生成测试")
-    print("=" * 60)
+        # 解码序列
+        sequences = decode_sequences(logits, tokenizer)
+        
+        for i, seq in enumerate(sequences):
+            # 清理序列，只保留有效氨基酸
+            clean_seq = ''.join([c for c in seq.upper() if c in 'ACDEFGHIKLMNPQRSTVWY'])
+            if len(clean_seq) > 5:  # 只保留长度大于5的序列
+                generated_sequences.append(clean_seq)
+                print(f"序列 {i+1}: {clean_seq}")
     
-    # 1. 测试模型加载
-    model, config = test_model_loading()
-    if model is None:
-        print("❌ 模型加载失败，测试终止")
-        return
+    # 保存结果
+    output_file = "results/generations/simple_test.fasta"
+    Path(output_file).parent.mkdir(parents=True, exist_ok=True)
     
-    # 2. 测试检查点加载
-    checkpoint_path = "./outputs/structdiff_fixed/best_model.pt"
-    model = test_checkpoint_loading(model, checkpoint_path)
-    if model is None:
-        print("❌ 检查点加载失败，测试终止")
-        return
+    records = []
+    for i, seq in enumerate(generated_sequences):
+        record = SeqRecord(
+            Seq(seq),
+            id=f"peptide_{i+1}",
+            description=f"Generated antimicrobial peptide"
+        )
+        records.append(record)
     
-    device = next(model.parameters()).device
-    print(f"✓ 模型设备: {device}")
+    SeqIO.write(records, output_file, "fasta")
+    print(f"\n✅ 生成完成！保存到: {output_file}")
+    print(f"生成了 {len(generated_sequences)} 个有效序列")
     
-    # 3. 测试分词器
-    tokenizer = test_tokenizer()
-    if tokenizer is None:
-        print("❌ 分词器测试失败")
-        return
-    
-    # 4. 测试序列解码
-    sequences = test_sequence_decoding(model, tokenizer, device)
-    
-    # 5. 测试简单生成
-    success = test_simple_generation(model, device)
-    
-    print("\n" + "=" * 60)
-    if success:
-        print("🎉 基础测试完成！模型可以正常工作")
-        print("📝 结论: 当前训练的简化模型功能正常")
-    else:
-        print("❌ 测试失败，需要进一步调试")
-    print("=" * 60)
+    # 简单统计
+    if generated_sequences:
+        lengths = [len(seq) for seq in generated_sequences]
+        print(f"平均长度: {np.mean(lengths):.1f}")
+        print(f"长度范围: {min(lengths)}-{max(lengths)}")
 
 if __name__ == "__main__":
-    main() 
+    simple_generation()

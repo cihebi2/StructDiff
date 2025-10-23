@@ -1,0 +1,46 @@
+CPL-Diff标准评估摘要 (与原论文一致)
+==================================================
+
+评估信息:
+  肽类型: antimicrobial
+  生成序列数: 100
+  参考序列数: 0
+  评估时间: 2025-08-17 21:08:05
+  评估标准: CPL-Diff_original_paper
+
+CPL-Diff核心指标 (原论文标准):
+========================================
+1. Perplexity ↓: 21.869±2.326
+   方法: ESM2_standard
+   有效序列: 100
+2. pLDDT ↑: 0.56±0.08
+   方法: ESMFold_standard
+   成功预测: 100
+3. Instability ↓: 35.88±29.98
+   方法: modlAMP_standard
+   稳定肽比例: 0.640
+4. Similarity ↓: 计算失败 (No valid similarity calculations)
+5. Activity ↑: 0.680
+   分类器: Rule-based AMP predictor
+   活性序列: 68/100
+
+理化性质 (modlAMP标准):
+-------------------------
+  charge: nan±0.000
+  isoelectric_point: 9.123±2.188
+  hydrophobicity: nan±0.000
+  aromaticity: 0.123±0.072
+
+依赖库状态:
+---------------
+  ✅ esm2
+  ✅ esmfold
+  ✅ modlamp
+  ✅ biopython
+
+指标解释:
+- Perplexity ↓: 越低表示序列越符合自然蛋白质模式
+- pLDDT ↑: 越高表示预测结构置信度越高
+- Instability ↓: 越低表示肽越稳定 (<40为稳定)
+- Similarity ↓: 越低表示与已知序列相似性越低(越新颖)
+- Activity ↑: 越高表示具有目标活性的序列比例越高

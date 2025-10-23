@@ -1,0 +1,72 @@
+# Experiment 02: Learning Rate 2.5e-4
+# Testing higher learning rate between 2e-4 and 3e-4
+model:
+  type: "StructDiff"
+  
+  sequence_encoder:
+    pretrained_model: "facebook/esm2_t12_35M_UR50D"
+    freeze_encoder: true
+    
+  structure_encoder:
+    enabled: true
+    use_esmfold: true
+    input_dim: 1280
+    hidden_dim: 512
+    output_dim: 320
+    num_layers: 3
+  
+  denoiser:
+    hidden_dim: 768
+    num_layers: 6
+    num_heads: 12
+    dropout: 0.1
+    use_cross_attention: true
+    
+  cross_attention:
+    enabled: true
+    num_layers: 2
+    num_heads: 8
+    hidden_dim: 320
+
+diffusion:
+  num_timesteps: 1000
+  noise_schedule: "cosine"
+  beta_start: 0.0001
+  beta_end: 0.02
+
+data:
+  train_file: "data/processed/mulit_peptide_train.csv"
+  val_file: "data/processed/mulit_peptide_val.csv"
+  structure_cache_dir: "./structure_cache_full"
+  batch_size: 64
+  num_workers: 4
+  max_length: 50
+  min_length: 5
+  use_predicted_structures: true
+
+separated_training:
+  stage1:
+    epochs: 100
+    learning_rate: 2.5e-4  # Higher intermediate LR
+    warmup_epochs: 5
+    validate_every: 5
+    checkpoint_every: 10
+    gradient_clip: 1.0
+    gradient_accumulation_steps: 2
+    use_amp: true
+    use_ema: true
+    ema_decay: 0.999
+
+optimizer:
+  type: "AdamW"
+  weight_decay: 0.01
+  betas: [0.9, 0.999]
+  eps: 1e-8
+
+scheduler:
+  type: "cosine"
+  eta_min: 1e-6
+
+device: "cuda:0"
+seed: 2002
+output_dir: "outputs/systematic_v2/exp_02_lr_2.5e-4"

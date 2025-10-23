@@ -1,0 +1,170 @@
+classifier_free_guidance:
+  adaptive_guidance: true
+  dropout_prob: 0.1
+  enabled: true
+  guidance_scale: 2.0
+  guidance_schedule: cosine
+data:
+  data_dir: ./data/processed
+  max_length: 50
+  min_length: 5
+  num_workers: 0
+  pin_memory: true
+  prefetch_factor: 2
+  structure_cache_dir: ./structure_cache_gpu45
+  test_file: test.csv
+  train_file: train.csv
+  use_predicted_structures: true
+  val_file: val.csv
+debug:
+  detailed_logging: true
+  enabled: false
+diffusion:
+  beta_end: 0.02
+  beta_start: 0.0001
+  ddim_steps: 50
+  noise_schedule: sqrt
+  num_timesteps: 1000
+  sampling_method: ddpm
+evaluation:
+  enabled: true
+  evaluate_every: 10
+  generation:
+    guidance_scale: 2.0
+    num_samples: 100
+    temperature: 1.0
+    use_length_control: true
+  metrics:
+  - pseudo_perplexity
+  - information_entropy
+  - novelty_ratio
+  - structure_plausibility
+  - activity_prediction
+experiment:
+  description: Systematic Stage 1 experiment focusing on optimization
+  name: stage1_systematic_optimization_11
+  project: StructDiff-Production
+  seed: 2011
+length_control:
+  analyze_training_data: true
+  enabled: true
+  length_penalty_weight: 0.1
+  max_length: 50
+  min_length: 5
+  save_distributions: true
+  type_specific_lengths:
+    antifungal:
+    - 25
+    - 10
+    antimicrobial:
+    - 20
+    - 8
+    antiviral:
+    - 30
+    - 12
+    general:
+    - 25
+    - 5
+model:
+  denoiser:
+    dropout: 0.1
+    hidden_dim: 320
+    num_heads: 8
+    num_layers: 8
+    use_cross_attention: true
+  sequence_decoder:
+    dropout: 0.1
+    hidden_dim: 320
+    num_layers: 4
+    vocab_size: 33
+  sequence_encoder:
+    freeze_encoder: false
+    pretrained_model: facebook/esm2_t6_8M_UR50D
+    use_lora: false
+  structure_encoder:
+    cache_dir: ./structure_cache_gpu45
+    fusion:
+      hidden_dim: 256
+      method: attention
+    global:
+      dropout: 0.1
+      hidden_dim: 512
+      num_attention_heads: 8
+      num_layers: 4
+    hidden_dim: 256
+    local:
+      dropout: 0.1
+      hidden_dim: 256
+      kernel_sizes:
+      - 3
+      - 5
+      - 7
+      num_layers: 3
+    type: multi_scale
+    use_cache: true
+    use_esmfold: false
+  type: StructDiff
+monitoring:
+  tensorboard:
+    enabled: true
+    log_dir: ./outputs/stage1_systematic_optimization_11/tensorboard
+output:
+  base_dir: ./outputs/stage1_systematic_optimization_11
+  checkpoint_dir: ./outputs/stage1_systematic_optimization_11/checkpoints
+  log_dir: ./outputs/stage1_systematic_optimization_11/logs
+  results_dir: ./outputs/stage1_systematic_optimization_11/results
+  save_generated_samples: true
+  save_model_config: true
+  save_training_stats: true
+resources:
+  allow_growth: true
+  available_gpus:
+  - 4
+  - 5
+  device: cuda:0
+  gpu_memory_fraction: 0.45
+  num_threads: 8
+separated_training:
+  stage1:
+    batch_size: 2
+    epochs: 200
+    gradient_clip: 1.0
+    learning_rate: 0.0001
+    optimizer:
+      betas:
+      - 0.9
+      - 0.999
+      eps: 1e-8
+      type: AdamW
+      weight_decay: 0.01
+    scheduler:
+      eta_min: 1.0e-06
+      type: cosine
+    warmup_steps: 500
+  stage2:
+    batch_size: 8
+    epochs: 30
+    gradient_clip: 0.5
+    learning_rate: 5e-5
+    optimizer:
+      betas:
+      - 0.9
+      - 0.999
+      eps: 1e-8
+      type: AdamW
+      weight_decay: 0.01
+    scheduler:
+      eta_min: 1e-6
+      type: cosine
+    warmup_steps: 200
+training_enhancements:
+  amp_dtype: float32
+  ema_decay: 0.9999
+  ema_update_every: 10
+  gradient_accumulation_steps: 2
+  log_every: 100
+  max_checkpoints: 5
+  save_every: 1000
+  use_amp: false
+  use_ema: true
+  validate_every: 500

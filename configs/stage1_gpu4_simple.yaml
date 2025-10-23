@@ -1,0 +1,70 @@
+# Stage 1 训练配置 - GPU 4 - 简化版本
+model:
+  type: "StructDiff"
+  
+  # 序列编码器
+  sequence_encoder:
+    pretrained_model: "facebook/esm2_t12_35M_UR50D"
+    freeze_encoder: true  # Stage 1冻结
+    
+  # 结构编码器
+  structure_encoder:
+    enabled: true
+    use_esmfold: true
+    input_dim: 1280
+    hidden_dim: 512
+    output_dim: 320
+    num_layers: 3
+  
+  # 去噪器
+  denoiser:
+    hidden_dim: 768
+    num_layers: 6
+    num_heads: 12
+    dropout: 0.1
+    use_cross_attention: true
+    
+  # 交叉注意力
+  cross_attention:
+    enabled: true
+    num_layers: 2
+    num_heads: 8
+    hidden_dim: 320
+
+# 扩散配置
+diffusion:
+  num_timesteps: 1000
+  noise_schedule: "cosine"
+  beta_start: 0.0001
+  beta_end: 0.02
+
+# 数据配置
+data:
+  train_file: "data/processed/mulit_peptide_train.csv"
+  val_file: "data/processed/mulit_peptide_val.csv"
+  structure_cache_dir: "./structure_cache_full"
+  batch_size: 32
+  num_workers: 4
+  max_length: 50
+  min_length: 5
+  use_predicted_structures: true
+
+# 分离式训练配置
+separated_training:
+  stage1:
+    epochs: 200
+    learning_rate: 1e-4
+    warmup_epochs: 10
+    validate_every: 5
+    checkpoint_every: 10
+    gradient_clip: 1.0
+    use_amp: true
+    use_ema: true
+    ema_decay: 0.9999
+
+# 设备配置
+device: "cuda:0"
+seed: 42
+
+# 输出目录
+output_dir: "outputs/stage1_full_gpu4_exp1"

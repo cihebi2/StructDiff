@@ -1,0 +1,11 @@
+Configuration:
+- GPU: 5
+- Batch Size: 64
+- Learning Rate: 2e-4
+- Warmup Epochs: 5
+- Total Epochs: 200
+- EMA Decay: 0.999
+- Gradient Accumulation: 2 steps
+- Effective Batch Size: 128
+- Start Time: Tue Aug 19 10:01:38 CST 2025
+End Time: Tue Aug 19 11:19:40 CST 2025

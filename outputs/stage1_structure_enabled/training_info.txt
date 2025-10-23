@@ -1,0 +1,5 @@
+PID: 37269
+开始时间: Fri Aug 15 10:45:22 CST 2025
+配置: configs/separated_training_structure_enabled.yaml
+GPU: 4,5
+日志: outputs/stage1_structure_enabled/logs/training_20250815_104522.log

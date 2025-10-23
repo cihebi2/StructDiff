@@ -1,0 +1,12 @@
+生成序列统计信息
+==================================================
+num_sequences: 100
+unique_sequences: 100
+uniqueness_ratio: 1.0000
+avg_length: 31.8300
+std_length: 10.5774
+min_length: 15
+max_length: 50
+avg_hydrophobicity: 0.5458
+most_common_aa: W
+least_common_aa: C

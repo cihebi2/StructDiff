@@ -1,0 +1,5 @@
+PID: 42299
+开始时间: Fri Aug 15 10:59:51 CST 2025
+配置: configs/stage1_gpu01.yaml
+GPU: 0,1
+日志: outputs/stage1_gpu01/logs/training_20250815_105951.log

@@ -190,9 +190,32 @@ class ESMFoldWrapper(nn.Module):
             positions = output['positions'][-1].squeeze(0)  # -> (seq_len, 37, 3)
             
             # 提取并清理 pLDDT
-            # 原始形状: (num_recycles, 1, seq_len) -> plddt
-            # 还有一个 per-atom 的 plddt: (num_recycles, 1, seq_len, 37) -> ptms
-            plddt = output['plddt'][-1].squeeze(0) # -> (seq_len,)
+            # ESMFold输出的plddt是per-atom的: (num_recycles, seq_len, 37)
+            # 我们需要计算每个残基的平均pLDDT
+            if 'plddt' in output and output['plddt'] is not None:
+                plddt_raw = output['plddt']
+                # 处理不同可能的形状
+                if len(plddt_raw.shape) == 3:  # (num_recycles, seq_len, 37)
+                    # 取最后一个recycle，然后对每个残基的所有原子求平均
+                    plddt = plddt_raw[-1].mean(dim=-1)  # -> (seq_len,)
+                elif len(plddt_raw.shape) == 2:  # (seq_len, 37) 或 (num_recycles, seq_len)
+                    if plddt_raw.shape[-1] == 37:
+                        plddt = plddt_raw.mean(dim=-1)  # 对原子维度求平均
+                    else:
+                        plddt = plddt_raw[-1] if plddt_raw.shape[0] > len(sequence) else plddt_raw
+                else:
+                    plddt = plddt_raw.squeeze()  # 尝试移除多余维度
+                
+                # 确保plddt是一维的，长度等于序列长度
+                if len(plddt.shape) > 1:
+                    plddt = plddt.view(-1)[:len(sequence)]
+                
+                # pLDDT分数应该在0-100范围内
+                plddt = plddt * 100.0 if plddt.max() <= 1.0 else plddt
+            else:
+                # 如果没有plddt输出，创建默认值
+                logger.warning("No plddt in ESMFold output, using default values")
+                plddt = torch.ones(len(sequence), device=self.device) * 50.0
             
             # 确保所有张量在正确设备上
             positions = positions.to(self.device)
@@ -465,8 +488,12 @@ def predict_structure_with_esmfold_v2(
     
     # Compute residue depth
     ca_positions = features['positions'][:, 1]  # CA atoms
-    center = ca_positions.mean(dim=0)
-    features['residue_depth'] = torch.norm(ca_positions - center, dim=-1)
+    if len(ca_positions.shape) > 0:
+        center = ca_positions.mean(dim=0)
+        features['residue_depth'] = torch.norm(ca_positions - center, dim=-1)
+    else:
+        # Handle edge case with single residue
+        features['residue_depth'] = torch.zeros_like(ca_positions)
     
     # Compute local structure features
     features['local_backbone_rmsd'] = compute_local_backbone_rmsd(
@@ -482,7 +509,7 @@ def compute_local_backbone_rmsd(
 ) -> torch.Tensor:
     """Compute local backbone RMSD for each residue"""
     seq_len = positions.shape[0]
-    rmsd_values = torch.zeros(seq_len)
+    rmsd_values = torch.zeros(seq_len, device=positions.device)
     
     for i in range(seq_len):
         start = max(0, i - window_size // 2)
@@ -495,7 +522,10 @@ def compute_local_backbone_rmsd(
         local_coords = positions[start:end, :4]  # N, CA, C, O
         
         # Compute RMSD from ideal geometry (simplified)
-        rmsd_values[i] = torch.std(local_coords.reshape(-1, 3)).item()
+        if local_coords.numel() > 0:
+            rmsd_values[i] = torch.std(local_coords.reshape(-1, 3))
+        else:
+            rmsd_values[i] = 0.0
     
     return rmsd_values
 # Updated: 05/31/2025 15:11:07

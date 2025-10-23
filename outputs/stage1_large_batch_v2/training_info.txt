@@ -1,0 +1,5 @@
+PID: 40683
+开始时间: Fri Aug 15 10:58:19 CST 2025
+配置: configs/stage1_large_batch_v2.yaml
+GPU: 0,1
+日志: outputs/stage1_large_batch_v2/logs/training_20250815_105819.log

@@ -1,0 +1,75 @@
+# V3 Experiment 20: Best Combined Configuration
+# Combining promising features from previous experiments
+model:
+  type: "StructDiff"
+  
+  sequence_encoder:
+    pretrained_model: "facebook/esm2_t12_35M_UR50D"
+    freeze_encoder: true
+    
+  structure_encoder:
+    enabled: true
+    use_esmfold: true
+    input_dim: 1280
+    hidden_dim: 768  # Wider
+    output_dim: 512  # Larger output
+    num_layers: 4    # Deeper but not too deep
+  
+  denoiser:
+    hidden_dim: 768
+    num_layers: 8    # Deeper denoiser
+    num_heads: 16    # More attention heads
+    dropout: 0.05
+    use_cross_attention: true
+    
+  cross_attention:
+    enabled: true
+    num_layers: 3    # Moderate increase
+    num_heads: 12    # More heads
+    hidden_dim: 512  # Wider
+
+  use_bidirectional_attention: true  # Enable bidirectional
+
+diffusion:
+  num_timesteps: 1000
+  noise_schedule: "cosine"
+  beta_start: 0.0001
+  beta_end: 0.02
+
+data:
+  train_file: "data/processed/mulit_peptide_train.csv"
+  val_file: "data/processed/mulit_peptide_val.csv"
+  structure_cache_dir: "./structure_cache_full"
+  batch_size: 64  # Reduced for larger model
+  num_workers: 6
+  max_length: 50
+  min_length: 5
+  use_predicted_structures: true
+
+separated_training:
+  stage1:
+    epochs: 100
+    learning_rate: 2.5e-4
+    warmup_epochs: 5  # Slightly longer warmup
+    validate_every: 5
+    checkpoint_every: 10
+    gradient_clip: 0.5  # Stronger clipping for stability
+    gradient_accumulation_steps: 3  # More accumulation
+    use_amp: true
+    use_ema: true
+    ema_decay: 0.999  # Slower EMA
+
+optimizer:
+  type: "AdamW"
+  weight_decay: 0.01
+  betas: [0.9, 0.999]
+  eps: 1e-8
+  amsgrad: true  # Enable AMSGrad
+
+scheduler:
+  type: "cosine"
+  eta_min: 1e-6
+
+device: "cuda:0"
+seed: 3020
+output_dir: "outputs/systematic_v3/v3_20_best_combined"

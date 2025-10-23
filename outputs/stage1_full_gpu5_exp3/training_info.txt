@@ -1,0 +1,17 @@
+Configuration:
+- GPU: 5
+- Batch Size: 96
+- Learning Rate: 3e-4
+- Warmup Epochs: 3
+- Total Epochs: 200
+- EMA Decay: 0.995
+- Gradient Accumulation: 2 steps
+- Effective Batch Size: 192
+- Gradient Clip: 0.5
+- Weight Decay: 0.05
+- Scheduler: Cosine with Restarts
+- Start Time: Tue Aug 19 13:52:27 CST 2025
+End Time: Tue Aug 19 15:02:38 CST 2025
+=== 实验对比 ===
+实验2 (已完成): 批大小64, LR=2e-4, 最终Loss=0.0391
+实验3 (当前): 批大小96, LR=3e-4, 测试更激进的配置

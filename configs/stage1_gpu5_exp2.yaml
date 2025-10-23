@@ -1,0 +1,104 @@
+# Stage 1 训练配置 - GPU 5 实验2
+# 探索配置：批大小64，学习率2e-4，梯度累积
+# 数据集: mulit_peptide_train.csv (18,772序列) + mulit_peptide_val.csv (4,693序列)
+# 缓存目录: structure_cache_full (23,465个预计算的结构特征)
+
+model:
+  type: "StructDiff"
+  embedding_dim: 320
+  hidden_dim: 768
+  num_heads: 12
+  num_layers: 6
+  dropout: 0.1
+  max_seq_len: 50
+  num_timesteps: 1000
+  beta_schedule: "cosine"
+  
+  # ESM序列编码器配置
+  sequence_encoder:
+    pretrained_model: "facebook/esm2_t12_35M_UR50D"
+    freeze_encoder: true  # Stage 1冻结ESM编码器
+  
+  # 结构编码器配置
+  structure_encoder:
+    enabled: true
+    use_esmfold: true  # 使用ESMFold预测结构
+    input_dim: 1280
+    hidden_dim: 512
+    output_dim: 320
+    num_layers: 3
+    
+  # 交叉注意力配置
+  cross_attention:
+    enabled: true
+    num_layers: 2
+    num_heads: 8
+    hidden_dim: 320
+
+data:
+  train_file: "data/processed/mulit_peptide_train.csv"
+  val_file: "data/processed/mulit_peptide_val.csv"
+  structure_cache_dir: "./structure_cache_full"  # 使用完整数据集缓存
+  batch_size: 64  # 更大批大小
+  num_workers: 4
+  max_seq_len: 50
+  
+  # 数据增强
+  augmentation:
+    enabled: false  # Stage 1不使用数据增强
+    
+training:
+  # Stage 1专用参数
+  stage: 1
+  stage1_epochs: 200
+  stage1_lr: 2e-4  # 更高学习率（因为批大小更大）
+  
+  # 优化器配置
+  optimizer: "AdamW"
+  weight_decay: 0.01
+  betas: [0.9, 0.999]
+  eps: 1e-8
+  
+  # 学习率调度
+  scheduler:
+    type: "cosine"
+    warmup_epochs: 5  # 更短warmup（因为批大小更大）
+    min_lr: 1e-6
+    
+  # EMA配置
+  ema:
+    enabled: true
+    decay: 0.999  # 稍低的EMA decay，更快适应
+    update_every: 10
+    
+  # 梯度裁剪
+  gradient_clip: 1.0
+  gradient_accumulation_steps: 2  # 使用梯度累积，有效批大小128
+  
+  # 混合精度训练
+  amp: true
+  
+  # 检查点配置
+  checkpoint_every: 10
+  validate_every: 5
+  save_best: true
+  
+  # 日志配置
+  log_every: 50  # 更频繁的日志（因为步数更少）
+  wandb:
+    enabled: false
+    project: "structdiff-stage1"
+    name: "stage1_gpu5_exp2"
+
+generation:
+  num_samples: 100
+  guidance_scale: 2.0
+  ddim_steps: 50
+  temperature: 1.0
+  
+# GPU配置
+device: "cuda:0"  # 将映射到GPU 5
+seed: 43  # 不同的随机种子
+
+# 输出目录
+output_dir: "outputs/stage1_full_gpu5_exp2"

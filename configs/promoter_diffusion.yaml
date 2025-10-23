@@ -1,0 +1,142 @@
+# DNA启动子扩散模型配置文件
+
+# 模型架构配置
+model:
+  hidden_dim: 768         # 隐藏层维度
+  num_layers: 12          # Transformer层数
+  num_heads: 12           # 注意力头数
+  vocab_size: 8           # 词表大小 (PAD, START, END, UNK, A, T, G, C)
+  max_length: 500         # 最大序列长度
+  dropout: 0.1            # Dropout率
+  
+# 扩散过程配置
+diffusion:
+  num_timesteps: 1000     # 扩散步数
+  beta_start: 0.0001      # 起始beta值
+  beta_end: 0.02          # 结束beta值
+  schedule: "linear"      # 噪声调度 (linear, cosine, sigmoid)
+  
+# 训练配置
+training:
+  batch_size: 32          # 批次大小
+  num_epochs: 100         # 训练轮数
+  learning_rate: 1e-4     # 初始学习率
+  min_learning_rate: 1e-6 # 最小学习率
+  weight_decay: 0.01      # 权重衰减
+  gradient_clip: 1.0      # 梯度裁剪
+  save_interval: 5        # 保存间隔（epoch）
+  eval_interval: 1        # 评估间隔（epoch）
+  
+  # 优化器配置
+  optimizer:
+    type: "AdamW"
+    betas: [0.9, 0.999]
+    eps: 1e-8
+  
+  # 学习率调度器
+  scheduler:
+    type: "CosineAnnealingLR"
+    T_max: 100
+    eta_min: 1e-6
+    
+# 数据配置
+data:
+  train_file: "data/promoter/train_data.json"
+  val_file: "data/promoter/val_data.json"
+  test_file: "data/promoter/test_data.json"
+  vocab_file: "data/promoter/dna_vocabulary.json"
+  max_length: 500
+  
+  # 数据增强
+  augmentation:
+    enable: true
+    mutation_rate: 0.01   # 随机突变率
+    reverse_complement: true  # 反向互补
+    
+# 条件生成配置
+conditioning:
+  # 物种类型
+  organisms:
+    - prokaryote
+    - eukaryote
+    - archaea
+    - viral
+  
+  # 强度等级
+  strength_levels:
+    - weak
+    - medium
+    - strong
+    - super_strong
+  
+  # 启动子类型
+  promoter_types:
+    - constitutive
+    - inducible
+    - tissue_specific
+    - repressible
+    
+  # 连续特征
+  continuous_features:
+    - gc_content      # GC含量
+    - length          # 序列长度
+    - cpg_ratio       # CpG比率
+    - complexity      # 序列复杂度
+
+# 评估配置
+evaluation:
+  # 评估指标
+  metrics:
+    - quality_score       # 综合质量评分
+    - core_element_rate   # 核心元件检出率
+    - gc_content         # GC含量分布
+    - tfbs_density       # TFBS密度
+    - sequence_diversity # 序列多样性
+  
+  # 生成配置
+  generation:
+    num_samples: 100     # 生成样本数
+    num_steps: 100       # 扩散步数（少于训练用于加速）
+    temperature: 1.0     # 采样温度
+    
+# 输出配置
+output:
+  dir: "outputs/promoter_diffusion"
+  save_generated: true    # 保存生成的序列
+  save_metrics: true      # 保存评估指标
+  visualization: true     # 生成可视化
+  
+# 设备配置
+device: "cuda"            # cuda or cpu
+num_workers: 4            # 数据加载线程数
+pin_memory: true          # 固定内存
+mixed_precision: false    # 混合精度训练
+
+# 实验跟踪
+tracking:
+  use_wandb: false        # 使用Weights & Biases
+  use_tensorboard: true  # 使用TensorBoard
+  project_name: "promoter-diffusion"
+  experiment_name: "dna_promoter_generation"
+  
+# 高级配置
+advanced:
+  # 早停策略
+  early_stopping:
+    enable: true
+    patience: 20
+    min_delta: 0.001
+    metric: "avg_quality_score"
+    mode: "max"
+  
+  # 模型集成
+  ensemble:
+    enable: false
+    num_models: 3
+    voting: "soft"
+  
+  # 对抗训练
+  adversarial:
+    enable: false
+    discriminator_lr: 1e-4
+    lambda_adv: 0.1

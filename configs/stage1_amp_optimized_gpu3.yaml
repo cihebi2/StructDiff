@@ -1,0 +1,172 @@
+# StructDiff Stage1 混合精度优化训练 - GPU 3
+experiment:
+  name: "structdiff_stage1_amp_optimized"
+  description: "Stage 1 training with optimized AMP and gradient accumulation on GPU 3"
+  seed: 3001
+
+model:
+  type: "StructDiff"
+  
+  sequence_encoder:
+    pretrained_model: "facebook/esm2_t6_8M_UR50D"
+    freeze_encoder: true
+    use_lora: false
+    
+  structure_encoder:
+    type: "multi_scale"
+    hidden_dim: 256
+    use_esmfold: false
+    use_cache: true
+    cache_dir: "./structure_cache_gpu45"
+    
+  denoiser:
+    hidden_dim: 320
+    num_layers: 8
+    num_heads: 8
+    dropout: 0.1
+    use_cross_attention: true
+    
+  sequence_decoder:
+    hidden_dim: 320
+    num_layers: 4
+    vocab_size: 33
+    dropout: 0.1
+
+diffusion:
+  num_timesteps: 1000
+  noise_schedule: "sqrt"
+  beta_start: 0.0001
+  beta_end: 0.02
+  sampling_method: "ddpm"
+  ddim_steps: 50
+
+separated_training:
+  stage1:
+    epochs: 200
+    batch_size: 32  # 大批次配合梯度累积
+    learning_rate: 1e-4
+    warmup_steps: 500
+    gradient_clip: 1.0
+    
+    optimizer:
+      type: "AdamW"
+      weight_decay: 0.01
+      betas: [0.9, 0.999]
+      eps: 1e-8
+    
+    scheduler:
+      type: "cosine"
+      eta_min: 1e-6
+  
+  stage2:
+    epochs: 30
+    batch_size: 32
+    learning_rate: 5e-5
+    warmup_steps: 200
+    gradient_clip: 0.5
+    
+    optimizer:
+      type: "AdamW"
+      weight_decay: 0.01
+      betas: [0.9, 0.999]
+      eps: 1e-8
+    
+    scheduler:
+      type: "cosine"
+      eta_min: 1e-6
+
+data:
+  data_dir: "./data/processed"
+  train_file: "train.csv"
+  val_file: "val.csv"
+  test_file: "test.csv"
+  max_length: 50
+  min_length: 5
+  num_workers: 0  # 禁用多进程
+  pin_memory: true
+  prefetch_factor: 4  # 增加预取
+  use_predicted_structures: true
+  structure_cache_dir: "./structure_cache_gpu45"
+
+length_control:
+  enabled: true
+  min_length: 5
+  max_length: 50
+  analyze_training_data: true
+  save_distributions: true
+  length_penalty_weight: 0.1
+
+classifier_free_guidance:
+  enabled: true
+  dropout_prob: 0.1
+  guidance_scale: 2.0
+  adaptive_guidance: true
+  guidance_schedule: "cosine"
+
+training_enhancements:
+  use_amp: true
+  amp_dtype: "float16"
+  use_ema: true
+  ema_decay: 0.9999
+  ema_update_every: 5  # 更频繁更新EMA
+  gradient_accumulation_steps: 4  # 大梯度累积实现更大有效批次
+  save_every: 500
+  validate_every: 500
+  log_every: 50  # 更频繁日志
+  max_checkpoints: 5
+  compile_model: true  # PyTorch 2.0 编译优化
+
+evaluation:
+  enabled: true
+  metrics:
+    - pseudo_perplexity
+    - information_entropy
+    - novelty_ratio
+    - structure_plausibility
+    - activity_prediction
+  
+  generation:
+    num_samples: 200  # 更多样本评估
+    guidance_scale: 2.0
+    temperature: 1.0
+    use_length_control: true
+    
+  evaluate_every: 5  # 更频繁评估
+
+output:
+  base_dir: "./outputs/stage1_amp_optimized_gpu3"
+  checkpoint_dir: "./outputs/stage1_amp_optimized_gpu3/checkpoints"
+  log_dir: "./outputs/stage1_amp_optimized_gpu3/logs"
+  results_dir: "./outputs/stage1_amp_optimized_gpu3/results"
+  save_model_config: true
+  save_training_stats: true
+  save_generated_samples: true
+
+monitoring:
+  tensorboard:
+    enabled: true
+    log_dir: "./outputs/stage1_amp_optimized_gpu3/tensorboard"
+  
+  profiling:
+    enabled: true
+    record_shapes: true
+    profile_memory: true
+    with_stack: true
+
+debug:
+  enabled: false
+  detailed_logging: true
+
+resources:
+  device: "cuda:0"
+  available_gpus: [3]
+  gpu_memory_fraction: 0.95  # 更高内存利用率
+  allow_growth: true
+  num_threads: 8
+  
+# 性能优化配置
+performance:
+  cudnn_benchmark: true
+  cudnn_deterministic: false
+  torch_backends_cudnn_allow_tf32: true
+  torch_backends_cuda_matmul_allow_tf32: true

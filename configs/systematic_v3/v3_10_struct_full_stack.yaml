@@ -1,0 +1,72 @@
+# V3 Experiment 10: Full Stack Structure Encoder
+# Combining all structure improvements
+model:
+  type: "StructDiff"
+  
+  sequence_encoder:
+    pretrained_model: "facebook/esm2_t12_35M_UR50D"
+    freeze_encoder: true
+    
+  structure_encoder:
+    enabled: true
+    use_esmfold: true
+    input_dim: 1280
+    hidden_dim: 768  # Increased
+    output_dim: 512  # Increased
+    num_layers: 5    # Increased
+  
+  denoiser:
+    hidden_dim: 768
+    num_layers: 6
+    num_heads: 12
+    dropout: 0.05
+    use_cross_attention: true
+    
+  cross_attention:
+    enabled: true
+    num_layers: 2
+    num_heads: 8
+    hidden_dim: 512  # Matching structure output
+
+diffusion:
+  num_timesteps: 1000
+  noise_schedule: "cosine"
+  beta_start: 0.0001
+  beta_end: 0.02
+
+data:
+  train_file: "data/processed/mulit_peptide_train.csv"
+  val_file: "data/processed/mulit_peptide_val.csv"
+  structure_cache_dir: "./structure_cache_full"
+  batch_size: 64  # Reduced due to larger model
+  num_workers: 6
+  max_length: 50
+  min_length: 5
+  use_predicted_structures: true
+
+separated_training:
+  stage1:
+    epochs: 100
+    learning_rate: 2.5e-4
+    warmup_epochs: 4
+    validate_every: 5
+    checkpoint_every: 10
+    gradient_clip: 1.0
+    gradient_accumulation_steps: 3  # Adjusted for smaller batch
+    use_amp: true
+    use_ema: true
+    ema_decay: 0.998
+
+optimizer:
+  type: "AdamW"
+  weight_decay: 0.01
+  betas: [0.9, 0.999]
+  eps: 1e-8
+
+scheduler:
+  type: "cosine"
+  eta_min: 1e-6
+
+device: "cuda:0"
+seed: 3010
+output_dir: "outputs/systematic_v3/v3_10_struct_full_stack"

@@ -14,10 +14,12 @@ __pycache__/
 *.log
 *.out
 outputs/*/training.log
+outputs/*/training_log_*.txt
 outputs/*/console.log
 precompute.log
 structure_precompute.log
 structure_training*.log
+logs/
 
 # 模型检查点和输出
 outputs/*/checkpoints/

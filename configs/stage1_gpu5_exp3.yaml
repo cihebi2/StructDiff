@@ -1,0 +1,86 @@
+# Stage 1 训练配置 - GPU 5 实验3 - 激进配置
+# 测试更大批大小和更高学习率
+model:
+  type: "StructDiff"
+  
+  # 序列编码器
+  sequence_encoder:
+    pretrained_model: "facebook/esm2_t12_35M_UR50D"
+    freeze_encoder: true  # Stage 1冻结
+    
+  # 结构编码器
+  structure_encoder:
+    enabled: true
+    use_esmfold: true
+    input_dim: 1280
+    hidden_dim: 512
+    output_dim: 320
+    num_layers: 3
+  
+  # 去噪器
+  denoiser:
+    hidden_dim: 768
+    num_layers: 6
+    num_heads: 12
+    dropout: 0.15  # 稍高的dropout
+    use_cross_attention: true
+    
+  # 交叉注意力
+  cross_attention:
+    enabled: true
+    num_layers: 2
+    num_heads: 8
+    hidden_dim: 320
+
+# 扩散配置
+diffusion:
+  num_timesteps: 1000
+  noise_schedule: "cosine"
+  beta_start: 0.0001
+  beta_end: 0.02
+
+# 数据配置
+data:
+  train_file: "data/processed/mulit_peptide_train.csv"
+  val_file: "data/processed/mulit_peptide_val.csv"
+  structure_cache_dir: "./structure_cache_full"
+  batch_size: 96  # 更大的批大小
+  num_workers: 6  # 更多工作线程
+  max_length: 50
+  min_length: 5
+  use_predicted_structures: true
+
+# 分离式训练配置
+separated_training:
+  stage1:
+    epochs: 200
+    learning_rate: 3e-4  # 更高的学习率
+    warmup_epochs: 3  # 更短的warmup
+    validate_every: 5
+    checkpoint_every: 10
+    gradient_clip: 0.5  # 更严格的梯度裁剪
+    gradient_accumulation_steps: 2  # 有效批大小192
+    use_amp: true
+    use_ema: true
+    ema_decay: 0.995  # 更激进的EMA更新
+
+# 优化器配置
+optimizer:
+  type: "AdamW"
+  weight_decay: 0.05  # 更强的权重衰减
+  betas: [0.9, 0.98]  # 调整动量参数
+  eps: 1e-8
+
+# 学习率调度器
+scheduler:
+  type: "cosine_with_restarts"  # 使用重启策略
+  T_0: 50  # 第一个周期长度
+  T_mult: 2  # 周期倍增因子
+  eta_min: 1e-6
+
+# 设备配置
+device: "cuda:0"
+seed: 2025  # 新的随机种子
+
+# 输出目录
+output_dir: "outputs/stage1_full_gpu5_exp3"

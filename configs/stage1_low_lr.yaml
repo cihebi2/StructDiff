@@ -1,0 +1,129 @@
+# StructDiff Stage1 Low Learning Rate Training
+experiment:
+  name: "structdiff_stage1_low_lr"
+  description: "Stage 1 training with lower learning rate for stable convergence"
+  seed: 2024
+
+model:
+  type: "StructDiff"
+  
+  sequence_decoder:
+    hidden_dim: 320
+    num_layers: 4
+    vocab_size: 33
+    dropout: 0.1
+  
+  sequence_encoder:
+    pretrained_model: "facebook/esm2_t6_8M_UR50D"
+    freeze_encoder: true
+    use_lora: false
+    
+  structure_encoder:
+    type: "multi_scale"
+    hidden_dim: 256
+    use_esmfold: false
+    use_cache: true
+    cache_dir: "./structure_cache_gpu45"
+    
+    local:
+      hidden_dim: 256
+      num_layers: 3
+      kernel_sizes: [3, 5, 7]
+      dropout: 0.1
+      
+    global:
+      hidden_dim: 512
+      num_attention_heads: 8
+      dropout: 0.1
+      
+  denoiser:
+    hidden_dim: 512
+    num_layers: 6
+    num_heads: 8  # 修正字段名
+    dropout: 0.1
+    use_cross_attention: true
+    
+  cross_attention:
+    num_layers: 4
+    hidden_dim: 512
+    num_heads: 8  # 修正字段名
+    dropout: 0.1
+
+diffusion:
+  num_timesteps: 1000
+  noise_schedule: "cosine"
+  loss_type: "l2"
+
+data:
+  train_path: "./data/processed/train.csv"
+  val_path: "./data/processed/val.csv"
+  test_path: "./data/processed/test.csv"
+  
+  max_length: 50
+  min_length: 5
+  
+  use_predicted_structures: true
+  structure_cache_dir: "./structure_cache_gpu45"
+  
+  batch_size: 8
+  num_workers: 2
+  
+  augmentation:
+    enable: true
+    mask_prob: 0.15
+
+training:
+  # 低学习率设置
+  learning_rate: 5e-5
+  weight_decay: 0.01
+  
+  num_epochs: 200
+  warmup_steps: 2000
+  gradient_clip: 1.0
+  
+  gradient_accumulation_steps: 1
+  
+  scheduler:
+    type: "polynomial"
+    power: 0.9
+    min_lr: 1e-7
+    
+  optimizer:
+    type: "AdamW"
+    betas: [0.9, 0.98]
+    eps: 1e-9
+
+separated_training:
+  stage1:
+    epochs: 200
+    batch_size: 8
+    learning_rate: 5e-5
+    warmup_steps: 2000
+    gradient_clip: 1.0
+    
+  stage2:
+    epochs: 30
+    batch_size: 4
+    learning_rate: 2e-5
+    warmup_steps: 500
+    gradient_clip: 0.5
+    
+  use_amp: true
+  use_ema: true
+  ema_decay: 0.99995
+  
+  save_every: 1000
+  validate_every: 500
+  log_every: 100
+  
+  use_length_control: true
+  max_length: 50
+  min_length: 5
+  
+  use_cfg: true
+  cfg_dropout_prob: 0.15
+  cfg_guidance_scale: 3.0
+  
+  data_dir: "./data/processed"
+  output_dir: "./outputs/stage1_low_lr"
+  checkpoint_dir: "./checkpoints"

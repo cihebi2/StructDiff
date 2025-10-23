@@ -1,0 +1,155 @@
+# Stage 2 GPU45基础训练配置
+# 基于 stage1_gpu45_training 模型 (Loss: 0.0196, 第二佳)
+experiment:
+  name: "structdiff_stage2_gpu45"
+  description: "第二阶段训练：基于GPU45训练的Stage1模型"
+  project: "StructDiff-Stage2"
+  seed: 42
+
+# 模型配置
+model:
+  type: "StructDiff"
+  
+  # 序列编码器配置
+  sequence_encoder:
+    pretrained_model: "facebook/esm2_t6_8M_UR50D"
+    freeze_encoder: false
+    use_lora: false
+    
+  # 结构编码器配置
+  structure_encoder:
+    type: "multi_scale"
+    hidden_dim: 256
+    use_esmfold: false
+    use_cache: true
+    cache_dir: "./cache"
+    
+    # 局部结构特征
+    local:
+      hidden_dim: 256
+      num_layers: 3
+      kernel_sizes: [3, 5, 7]
+      dropout: 0.1
+      
+    # 全局结构特征
+    global:
+      hidden_dim: 512
+      num_attention_heads: 8
+      num_layers: 4
+      dropout: 0.1
+      
+    # 特征融合
+    fusion:
+      method: "attention"
+      hidden_dim: 256
+    
+  # 去噪器配置
+  denoiser:
+    hidden_dim: 320
+    num_layers: 8
+    num_heads: 8
+    dropout: 0.1
+    use_cross_attention: true
+    
+  # 序列解码器配置
+  sequence_decoder:
+    hidden_dim: 320
+    num_layers: 4
+    vocab_size: 33
+    dropout: 0.1
+
+# 扩散过程配置
+diffusion:
+  num_timesteps: 1000
+  noise_schedule: "sqrt"
+  beta_start: 0.0001
+  beta_end: 0.02
+  sampling_method: "ddpm"
+
+# 分离式训练配置
+separated_training:
+  # 阶段2: 解码器训练（固定去噪器）
+  stage2:
+    epochs: 30
+    batch_size: 12         # GPU 1单独使用，可用更大批次
+    learning_rate: 5e-5
+    warmup_steps: 200
+    gradient_clip: 0.5
+    
+    # 优化器
+    optimizer:
+      type: "AdamW"
+      weight_decay: 0.01
+      betas: [0.9, 0.999]
+      eps: 1e-8
+    
+    # 学习率调度
+    scheduler:
+      type: "cosine"
+      eta_min: 1e-6
+
+# 数据配置
+data:
+  data_dir: "./data/processed"
+  train_file: "train.csv"
+  val_file: "val.csv"
+  test_file: "test.csv"
+  max_length: 50
+  min_length: 5
+  num_workers: 0
+  pin_memory: true
+
+# 长度控制配置
+length_control:
+  enabled: true
+  min_length: 5
+  max_length: 50
+  length_penalty_weight: 0.1
+
+# 分类器自由引导配置
+classifier_free_guidance:
+  enabled: true
+  dropout_prob: 0.1
+  guidance_scale: 2.0
+
+# 训练增强配置
+training_enhancements:
+  use_amp: true
+  amp_dtype: "float16"
+  use_ema: true
+  ema_decay: 0.9999
+  ema_update_every: 10
+  gradient_accumulation_steps: 1
+  save_every: 500
+  validate_every: 500
+  log_every: 100
+  max_checkpoints: 5
+
+# 评估配置
+evaluation:
+  enabled: true
+  metrics:
+    - pseudo_perplexity
+    - information_entropy
+    - novelty_ratio
+    - structure_plausibility
+    - activity_prediction
+  generation:
+    num_samples: 100
+    guidance_scale: 2.0
+    temperature: 1.0
+    use_length_control: true
+  evaluate_every: 10
+
+# 输出配置
+output:
+  base_dir: "./outputs/stage2_gpu45"
+  checkpoint_dir: "./outputs/stage2_gpu45/checkpoints"
+  log_dir: "./outputs/stage2_gpu45/logs"
+  results_dir: "./outputs/stage2_gpu45/results"
+
+# 资源配置
+resources:
+  device: "cuda"
+  gpu_memory_fraction: 0.9
+  allow_growth: true

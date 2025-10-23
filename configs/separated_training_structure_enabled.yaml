@@ -1,0 +1,180 @@
+# StructDiff Stage1 Training with Structure Features
+experiment:
+  name: "structdiff_stage1_structure"
+  description: "Stage 1 training with structure features from cache"
+  seed: 42
+
+model:
+  type: "StructDiff"
+  
+  sequence_encoder:
+    pretrained_model: "facebook/esm2_t6_8M_UR50D"
+    freeze_encoder: true
+    use_lora: false
+    
+  structure_encoder:
+    type: "multi_scale"
+    hidden_dim: 256
+    use_esmfold: false
+    use_cache: true
+    cache_dir: "./structure_cache_gpu45"
+    
+    local:
+      hidden_dim: 256
+      num_layers: 3
+      kernel_sizes: [3, 5, 7]
+      dropout: 0.1
+      
+    global:
+      hidden_dim: 512
+      num_attention_heads: 8
+      num_layers: 4
+      dropout: 0.1
+      
+    fusion:
+      method: "attention"
+      hidden_dim: 256
+  
+  denoiser:
+    hidden_dim: 320
+    num_layers: 8
+    num_heads: 8
+    dropout: 0.1
+    use_cross_attention: true
+    
+  sequence_decoder:
+    hidden_dim: 320
+    num_layers: 4
+    vocab_size: 33
+    dropout: 0.1
+
+diffusion:
+  num_timesteps: 1000
+  noise_schedule: "sqrt"
+  beta_start: 0.0001
+  beta_end: 0.02
+  sampling_method: "ddpm"
+  ddim_steps: 50
+
+separated_training:
+  stage1:
+    epochs: 200
+    batch_size: 16
+    learning_rate: 1e-4
+    warmup_steps: 500
+    gradient_clip: 1.0
+    
+    optimizer:
+      type: "AdamW"
+      weight_decay: 0.01
+      betas: [0.9, 0.999]
+      eps: 1e-8
+    
+    scheduler:
+      type: "cosine"
+      eta_min: 1e-6
+  
+  stage2:
+    epochs: 30
+    batch_size: 16
+    learning_rate: 5e-5
+    warmup_steps: 200
+    gradient_clip: 0.5
+    
+    optimizer:
+      type: "AdamW"
+      weight_decay: 0.01
+      betas: [0.9, 0.999]
+      eps: 1e-8
+    
+    scheduler:
+      type: "cosine"
+      eta_min: 1e-6
+
+data:
+  data_dir: "./data/processed"
+  train_file: "train.csv"
+  val_file: "val.csv"
+  test_file: "test.csv"
+  max_length: 50
+  min_length: 5
+  num_workers: 0
+  pin_memory: true
+  prefetch_factor: 2
+  use_predicted_structures: true
+  structure_cache_dir: "./structure_cache_gpu45"
+
+length_control:
+  enabled: true
+  min_length: 5
+  max_length: 50
+  analyze_training_data: true
+  save_distributions: true
+  length_penalty_weight: 0.1
+  
+  type_specific_lengths:
+    antimicrobial: [20, 8]
+    antifungal: [25, 10]
+    antiviral: [30, 12]
+    general: [25, 5]
+
+classifier_free_guidance:
+  enabled: true
+  dropout_prob: 0.1
+  guidance_scale: 2.0
+  adaptive_guidance: true
+  guidance_schedule: "cosine"
+
+training_enhancements:
+  use_amp: true
+  amp_dtype: "float16"
+  use_ema: true
+  ema_decay: 0.9999
+  ema_update_every: 10
+  gradient_accumulation_steps: 2
+  save_every: 500  # 更频繁保存以防中断
+  validate_every: 500
+  log_every: 100
+  max_checkpoints: 5
+
+evaluation:
+  enabled: true
+  metrics:
+    - pseudo_perplexity
+    - information_entropy
+    - novelty_ratio
+    - structure_plausibility
+    - activity_prediction
+  
+  generation:
+    num_samples: 100
+    guidance_scale: 2.0
+    temperature: 1.0
+    use_length_control: true
+    
+  evaluate_every: 10
+
+output:
+  base_dir: "./outputs/stage1_structure_enabled"
+  checkpoint_dir: "./outputs/stage1_structure_enabled/checkpoints"
+  log_dir: "./outputs/stage1_structure_enabled/logs"
+  results_dir: "./outputs/stage1_structure_enabled/results"
+  save_model_config: true
+  save_training_stats: true
+  save_generated_samples: true
+
+monitoring:
+  tensorboard:
+    enabled: true
+    log_dir: "./outputs/stage1_structure_enabled/tensorboard"
+
+debug:
+  enabled: false
+  detailed_logging: true
+
+resources:
+  device: "cuda:0"
+  available_gpus: [0, 1]
+  gpu_memory_fraction: 0.9
+  allow_growth: true
+  num_threads: 8

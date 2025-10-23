@@ -1,0 +1,9 @@
+Configuration:
+- GPU: 4
+- Batch Size: 32
+- Learning Rate: 1e-4
+- Warmup Epochs: 10
+- Total Epochs: 200
+- EMA Decay: 0.9999
+- Start Time: Tue Aug 19 10:01:35 CST 2025
+End Time: Tue Aug 19 11:15:39 CST 2025

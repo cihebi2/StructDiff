@@ -20,6 +20,11 @@ from transformers import AutoTokenizer
 import yaml
 from omegaconf import OmegaConf
 
+# GPU性能优化设置
+torch.backends.cudnn.benchmark = True
+torch.backends.cudnn.allow_tf32 = True
+torch.backends.cuda.matmul.allow_tf32 = True
+
 # 添加项目路径到Python路径
 project_root = Path(__file__).parent.parent
 if str(project_root) not in sys.path:
@@ -111,13 +116,13 @@ def setup_device(config: Dict, device_arg: str = "auto") -> str:
         logger.warning("CUDA不可用，回退到CPU")
         device = "cpu"
     
-    # 设置可见GPU
+    # 设置可见GPU（注释掉避免与启动脚本冲突）
     if hasattr(config, 'resources') and hasattr(config.resources, 'available_gpus'):
         available_gpus = config.resources.available_gpus
         # 设置CUDA_VISIBLE_DEVICES环境变量
         import os
-        os.environ['CUDA_VISIBLE_DEVICES'] = ','.join(map(str, available_gpus))
-        logger.info(f"设置可见GPU: {available_gpus}")
+        # os.environ['CUDA_VISIBLE_DEVICES'] = ','.join(map(str, available_gpus))  # 注释掉避免重复设置
+        logger.info(f"配置记录的GPU: {available_gpus}（实际由启动脚本控制）")
     
     logger.info(f"使用设备: {device}")
     
@@ -149,7 +154,7 @@ def create_model_and_diffusion(config: Dict) -> tuple:
 
 def create_data_loaders(config: Dict, 
                        training_config: SeparatedTrainingConfig,
-                       tokenizer) -> tuple:
+                       tokenizer, device: str = "cuda") -> tuple:
     """创建数据加载器"""
     
     # 创建长度控制器（如果需要）
@@ -174,8 +179,18 @@ def create_data_loaders(config: Dict,
     )
     
     # 获取数据加载配置
-    num_workers = config.data.get('num_workers', 2)
+    num_workers = config.data.get('num_workers', 0)  # 默认禁用多进程
     pin_memory = config.data.get('pin_memory', True)
+    prefetch_factor = config.data.get('prefetch_factor', 2)
+    
+    # GPU内存预分配优化
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        # 预热GPU
+        current_device = torch.cuda.current_device()
+        dummy_tensor = torch.randn(1, 1, device=f'cuda:{current_device}', dtype=torch.float16)
+        del dummy_tensor
+        torch.cuda.empty_cache()
     
     # 检查结构特征设置
     use_structures = config.data.get('use_predicted_structures', False)
@@ -202,6 +217,8 @@ def create_data_loaders(config: Dict,
         shuffle=True,
         num_workers=num_workers,
         pin_memory=pin_memory,
+        prefetch_factor=prefetch_factor if num_workers > 0 else None,
+        persistent_workers=num_workers > 0,
         collate_fn=collator
     )
     
@@ -222,6 +239,8 @@ def create_data_loaders(config: Dict,
             shuffle=False,
             num_workers=num_workers,
             pin_memory=pin_memory,
+            prefetch_factor=prefetch_factor if num_workers > 0 else None,
+            persistent_workers=num_workers > 0,
             collate_fn=collator
         )
         logger.info("✓ 创建验证数据集成功")
@@ -286,16 +305,40 @@ def main():
     # 设置设备（在配置加载之后）
     device = setup_device(config, args.device)
     
-    # 创建训练配置 - 从配置文件读取评估设置
+    # 从主配置中提取训练和评估相关的配置
+    train_params = config.get('separated_training', {})
+    stage1_params = train_params.get('stage1', {})
+    stage2_params = train_params.get('stage2', {})
     evaluation_config = config.get('evaluation', {})
+    enhancements_config = config.get('training_enhancements', {})
+
+    # 创建训练配置，优先使用YAML中的值，然后才是dataclass的默认值
     training_config = SeparatedTrainingConfig(
         data_dir=args.data_dir,
         output_dir=args.output_dir,
         checkpoint_dir=str(Path(args.output_dir) / "checkpoints"),
-        use_cfg=args.use_cfg,
-        use_length_control=args.use_length_control,
-        use_amp=args.use_amp,
-        use_ema=args.use_ema,
+        
+        # 阶段1
+        stage1_epochs=stage1_params.get('epochs', 200),
+        stage1_lr=stage1_params.get('learning_rate', 1e-4),
+        stage1_batch_size=stage1_params.get('batch_size', 32),
+        stage1_gradient_clip=stage1_params.get('gradient_clip', 1.0),
+        stage1_warmup_steps=stage1_params.get('warmup_steps', 1000),
+
+        # 阶段2
+        stage2_epochs=stage2_params.get('epochs', 100),
+        stage2_lr=stage2_params.get('learning_rate', 5e-5),
+        stage2_batch_size=stage2_params.get('batch_size', 64),
+        stage2_gradient_clip=stage2_params.get('gradient_clip', 0.5),
+        stage2_warmup_steps=stage2_params.get('warmup_steps', 500),
+
+        # 功能开关 (命令行优先)
+        use_cfg=args.use_cfg or config.get('classifier_free_guidance', {}).get('enabled', True),
+        use_length_control=args.use_length_control or config.get('length_control', {}).get('enabled', True),
+        use_amp=args.use_amp or enhancements_config.get('use_amp', True),
+        use_ema=args.use_ema or enhancements_config.get('use_ema', True),
+        ema_decay=enhancements_config.get('ema_decay', 0.9999),
+
         # 评估配置
         enable_evaluation=evaluation_config.get('enabled', True),
         evaluate_every=evaluation_config.get('evaluate_every', 5),
@@ -340,7 +383,7 @@ def main():
         logger.info("✓ 创建模型成功")
         
         # 创建数据加载器
-        train_loader, val_loader = create_data_loaders(config, training_config, tokenizer)
+        train_loader, val_loader = create_data_loaders(config, training_config, tokenizer, device)
         logger.info("✓ 创建数据加载器成功")
         
         # 创建训练管理器

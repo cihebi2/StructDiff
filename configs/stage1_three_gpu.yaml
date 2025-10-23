@@ -1,0 +1,137 @@
+# StructDiff Stage1 Three GPU Parallel Training
+experiment:
+  name: "structdiff_stage1_three_gpu"
+  description: "Stage 1 training with 3 GPUs for faster convergence"
+  seed: 3090
+
+model:
+  type: "StructDiff"
+  
+  sequence_decoder:
+    hidden_dim: 320
+    num_layers: 4
+    vocab_size: 33
+    dropout: 0.1
+  
+  sequence_encoder:
+    pretrained_model: "facebook/esm2_t6_8M_UR50D"
+    freeze_encoder: true
+    use_lora: false
+    
+  structure_encoder:
+    type: "multi_scale"
+    hidden_dim: 384  # 增大模型容量
+    use_esmfold: false
+    use_cache: true
+    cache_dir: "./structure_cache_gpu45"
+    
+    local:
+      hidden_dim: 384
+      num_layers: 4
+      kernel_sizes: [3, 5, 7, 9]
+      dropout: 0.1
+      
+    global:
+      hidden_dim: 768
+      num_attention_heads: 12
+      dropout: 0.1
+      
+  denoiser:
+    hidden_dim: 768
+    num_layers: 8  # 更深的网络
+    num_heads: 12  # 修正字段名
+    dropout: 0.1
+    use_cross_attention: true
+    
+  cross_attention:
+    num_layers: 6
+    hidden_dim: 768
+    num_heads: 12  # 修正字段名
+    dropout: 0.1
+
+diffusion:
+  num_timesteps: 1000
+  noise_schedule: "cosine"
+  loss_type: "l2"
+
+data:
+  train_path: "./data/processed/train.csv"
+  val_path: "./data/processed/val.csv"
+  test_path: "./data/processed/test.csv"
+  
+  max_length: 50
+  min_length: 5
+  
+  use_predicted_structures: true
+  structure_cache_dir: "./structure_cache_gpu45"
+  
+  # 3卡可以支持更大批次
+  batch_size: 24
+  num_workers: 6
+  
+  augmentation:
+    enable: true
+    mask_prob: 0.2
+    noise_prob: 0.1
+
+training:
+  learning_rate: 2e-4
+  weight_decay: 0.01
+  
+  num_epochs: 200
+  warmup_steps: 1500
+  gradient_clip: 1.0
+  
+  # 分布式训练设置
+  gradient_accumulation_steps: 1
+  
+  scheduler:
+    type: "cosine_with_restarts"
+    T_0: 50
+    T_mult: 2
+    min_lr: 1e-6
+    
+  optimizer:
+    type: "AdamW"
+    betas: [0.9, 0.999]
+    eps: 1e-8
+
+separated_training:
+  stage1:
+    epochs: 200
+    batch_size: 24
+    learning_rate: 2e-4
+    warmup_steps: 1500
+    gradient_clip: 1.0
+    
+  stage2:
+    epochs: 30
+    batch_size: 12
+    learning_rate: 1e-4
+    warmup_steps: 300
+    gradient_clip: 0.5
+    
+  use_amp: true
+  use_ema: true
+  ema_decay: 0.9999
+  
+  save_every: 300
+  validate_every: 200
+  log_every: 50
+  
+  use_length_control: true
+  max_length: 50
+  min_length: 5
+  
+  use_cfg: true
+  cfg_dropout_prob: 0.1
+  cfg_guidance_scale: 2.5
+  
+  data_dir: "./data/processed"
+  output_dir: "./outputs/stage1_three_gpu"
+  checkpoint_dir: "./checkpoints"
+  
+  # 分布式训练
+  distributed:
+    backend: "nccl"
+    init_method: "env://"
